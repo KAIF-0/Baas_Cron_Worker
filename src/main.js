@@ -71,7 +71,7 @@ export default async ({ req, res, log, error }) => {
     if (!response.supabase.ok) {
       error(`Supabase prune failed: ${response.supabase.error}`);
     }
-
+    log('Prune worker completed with response:', response);
     const statusCode = response.appwrite.ok && response.supabase.ok ? 200 : 207;
     return res.json(response, statusCode);
   } catch (err) {
