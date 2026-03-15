@@ -1,35 +1,87 @@
-import { Client, Users } from 'node-appwrite';
+import { loadPruneConfig } from './config/env.js';
+import { pruneAndRecordAppwriteTargets } from './services/appwritePrune.js';
+import { pruneAndRecordSupabaseTargets } from './services/supabasePrune.js';
 
-// This Appwrite function will be executed every time your function is triggered
+const extractRequestValue = (req, fallbackValue) => {
+  if (!req) {
+    return fallbackValue;
+  }
+
+  if (typeof req.query?.value !== 'undefined') {
+    return req.query.value;
+  }
+
+  if (!req.body) {
+    return fallbackValue;
+  }
+
+  if (typeof req.body === 'object' && req.body !== null && typeof req.body.value !== 'undefined') {
+    return req.body.value;
+  }
+
+  if (typeof req.body === 'string') {
+    try {
+      const parsed = JSON.parse(req.body);
+      if (parsed && typeof parsed.value !== 'undefined') {
+        return parsed.value;
+      }
+    } catch {
+      // Ignore invalid JSON and continue with fallback value.
+    }
+  }
+
+  return fallbackValue;
+};
+
 export default async ({ req, res, log, error }) => {
-  // You can use the Appwrite SDK to interact with other services
-  // For this example, we're using the Users service
-  const client = new Client()
-    .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
-    .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
-    .setKey(req.headers['x-appwrite-key'] ?? '');
-  const users = new Users(client);
-
   try {
-    const response = await users.list();
-    // Log messages and errors to the Appwrite Console
-    // These logs won't be seen by your end users
-    log(`Total users: ${response.total}`);
-  } catch(err) {
-    error("Could not list users: " + err.message);
-  }
+    if (req.path === '/ping') {
+      return res.text('Pong');
+    }
 
-  // The req object contains the request data
-  if (req.path === "/ping") {
-    // Use res object to respond with text(), json(), or binary()
-    // Don't forget to return a response!
-    return res.text("Pong");
-  }
+    const { appwriteTargets, supabaseTargets, fallbackValue } = loadPruneConfig();
+    const value = extractRequestValue(req, fallbackValue ?? '0');
 
-  return res.json({
-    motto: "Build like a team of hundreds_",
-    learn: "https://appwrite.io/docs",
-    connect: "https://appwrite.io/discord",
-    getInspired: "https://builtwith.appwrite.io",
-  });
+    const [appwriteResult, supabaseResult] = await Promise.allSettled([
+      pruneAndRecordAppwriteTargets(appwriteTargets, value),
+      pruneAndRecordSupabaseTargets(supabaseTargets, value),
+    ]);
+
+    const response = {
+      value,
+      appwriteTargets: appwriteTargets.length,
+      supabaseTargets: supabaseTargets.length,
+      appwrite:
+        appwriteResult.status === 'fulfilled'
+          ? { ok: true, results: appwriteResult.value }
+          : { ok: false, error: appwriteResult.reason.message },
+      supabase:
+        supabaseResult.status === 'fulfilled'
+          ? { ok: true, results: supabaseResult.value }
+          : { ok: false, error: supabaseResult.reason.message },
+    };
+
+    if (!appwriteTargets.length && !supabaseTargets.length) {
+      log('No prune targets configured. Set APPWRITE_PRUNE_TARGETS or SUPABASE_PRUNE_TARGETS.');
+    }
+
+    if (!response.appwrite.ok) {
+      error(`Appwrite prune failed: ${response.appwrite.error}`);
+    }
+    if (!response.supabase.ok) {
+      error(`Supabase prune failed: ${response.supabase.error}`);
+    }
+
+    const statusCode = response.appwrite.ok && response.supabase.ok ? 200 : 207;
+    return res.json(response, statusCode);
+  } catch (err) {
+    error(`Prune worker failed: ${err.message}`);
+    return res.json(
+      {
+        ok: false,
+        error: err.message,
+      },
+      500,
+    );
+  }
 };

@@ -1,48 +1,72 @@
-# ⚡ Node.js Starter Function
+# Prune Worker (Appwrite + Supabase)
 
-A simple starter function. Edit `src/main.js` to get started and create something awesome! 🚀
+This function prunes configured targets and inserts one new row/document for each target.
 
-## 🧰 Usage
+## What It Does
+
+- Loads Appwrite targets from APPWRITE_PRUNE_TARGETS
+- Loads Supabase targets from SUPABASE_PRUNE_TARGETS
+- Deletes all existing records from each configured collection/table
+- Inserts a new record using a configured key (default: number)
+
+## Endpoints
 
 ### GET /ping
 
-- Returns a "Pong" message.
+Returns Pong.
 
-**Response**
+### GET/POST /
 
-Sample `200` Response:
+Runs prune + insert for all configured targets.
 
-```text
-Pong
-```
+You can optionally pass value in:
 
-### GET, POST, PUT, PATCH, DELETE /
+- query string: value=5
+- JSON body: { "value": 5 }
+- fallback env: PRUNE_VALUE
 
-- Returns a "Learn More" JSON response.
+## Environment Variables
 
-**Response**
+### Appwrite
 
-Sample `200` Response:
+Set APPWRITE_PRUNE_TARGETS as a JSON array:
 
 ```json
-{
-  "motto": "Build like a team of hundreds_",
-  "learn": "https://appwrite.io/docs",
-  "connect": "https://appwrite.io/discord",
-  "getInspired": "https://builtwith.appwrite.io"
-}
+[
+  {
+    "endpoint": "https://fra.cloud.appwrite.io/v1",
+    "projectId": "your-project-id",
+    "apiKey": "your-appwrite-api-key",
+    "databaseId": "your-database-id",
+    "collectionId": "cron_table",
+    "recordKey": "number"
+  }
+]
 ```
 
-## ⚙️ Configuration
+### Supabase
 
-| Setting           | Value         |
-| ----------------- | ------------- |
-| Runtime           | Node (18.0)   |
-| Entrypoint        | `src/main.js` |
-| Build Commands    | `npm install` |
-| Permissions       | `any`         |
-| Timeout (Seconds) | 15            |
+Set SUPABASE_PRUNE_TARGETS as a JSON array:
 
-## 🔒 Environment Variables
+```json
+[
+  {
+    "url": "https://your-project-ref.supabase.co",
+    "serviceRoleKey": "your-service-role-key",
+    "schema": "public",
+    "table": "cron_table",
+    "recordKey": "number"
+  }
+]
+```
 
-No environment variables required.
+### Shared Optional Value
+
+Use PRUNE_VALUE to define the inserted value when request input is missing.
+
+## Project Structure
+
+- src/main.js: function entrypoint and orchestration
+- src/config/env.js: environment parsing
+- src/services/appwritePrune.js: Appwrite prune/insert logic
+- src/services/supabasePrune.js: Supabase prune/insert logic
